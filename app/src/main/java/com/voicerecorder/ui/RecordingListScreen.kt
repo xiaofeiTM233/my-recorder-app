@@ -19,6 +19,7 @@ import com.voicerecorder.util.PreferencesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,13 +39,14 @@ fun RecordingListScreen(
                 ?.filter { it.extension.equals("wav", ignoreCase = true) }
                 ?.sortedByDescending { it.lastModified() }
                 ?.map { file ->
-                    val duration = getWavDuration(file)
+                    val sampleRate = getWavSampleRate(file)
+                    val duration = getWavDuration(file, sampleRate)
                     RecordingFile(
                         name = file.name,
                         path = file.absolutePath,
                         durationMs = duration,
                         sizeBytes = file.length(),
-                        sampleRate = getWavSampleRate(file),
+                        sampleRate = sampleRate,
                         createdAt = file.lastModified()
                     )
                 } ?: emptyList()
@@ -158,7 +160,7 @@ fun RecordingItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${file.sampleRate / 1000}kHz",
+                        text = if (file.sampleRate > 0) "${file.sampleRate / 1000}kHz" else "-",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -175,7 +177,7 @@ fun RecordingItem(
     }
 }
 
-private fun getWavDuration(file: File): Long {
+private fun getWavDuration(file: File, sampleRate: Int): Long {
     return try {
         val retriever = MediaMetadataRetriever()
         retriever.setDataSource(file.absolutePath)
@@ -183,18 +185,24 @@ private fun getWavDuration(file: File): Long {
         retriever.release()
         durationStr?.toLongOrNull() ?: 0L
     } catch (_: Exception) {
-        file.length() / 32000L * 1000L
+        if (sampleRate > 0) file.length() / (sampleRate * 2L) * 1000L else 0L
     }
 }
 
 private fun getWavSampleRate(file: File): Int {
     return try {
-        val retriever = MediaMetadataRetriever()
-        retriever.setDataSource(file.absolutePath)
-        val sampleRate = 16000
-        retriever.release()
-        sampleRate
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(28)
+            if (raf.read(header) < 28) return 0
+            val riff = String(header, 0, 4, Charsets.US_ASCII)
+            val wave = String(header, 8, 4, Charsets.US_ASCII)
+            if (riff != "RIFF" || wave != "WAVE") return 0
+            (header[24].toInt() and 0xFF) or
+                ((header[25].toInt() and 0xFF) shl 8) or
+                ((header[26].toInt() and 0xFF) shl 16) or
+                ((header[27].toInt() and 0xFF) shl 24)
+        }
     } catch (_: Exception) {
-        16000
+        0
     }
 }
