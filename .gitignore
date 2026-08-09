@@ -19,6 +19,9 @@
 *.tar.gz
 *.rar
 
+# 操你妈的一边屏蔽jar一边要我传wrapper这bJava开发怎么这么多破事
+!gradle/wrapper/gradle-wrapper.jar
+
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
